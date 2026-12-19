@@ -9,6 +9,8 @@ const PROTOMAPS_SUPPORTED_TYPES = [
 
 export default class Protomaps extends AssetActionPlugin {
 
+  static url = 'https://pmtiles.io/';
+
   get show() {
     // Rather check if .pmtiles substring present in this.asset.href or simply this.component.filename.endsWith('pmtiles')
     return this.component.isBrowserProtocol && (
@@ -18,8 +20,8 @@ export default class Protomaps extends AssetActionPlugin {
   }
 
   get uri() {
-    let uri = URI("https://pmtiles.io/");
-    uri.addQuery("url", this.component.href); // returns the URI instance for chaining
+    let uri = URI(this.constructor.url);
+    uri.hash(`url=${encodeURIComponent(this.component.href)}`);
     return uri;
   }
 

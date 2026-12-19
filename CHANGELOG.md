@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support for an additional language: Dutch
+
+### Changed
+
+- Data that is available in several languages is shown in the first of the browser's languages that it supports, e.g. in English for a browser set to German and English if there's no German version; a language chosen in the language chooser always comes first
+- The language chooser shows both languages if the data is available in several languages and shown in a different language than the user interface, e.g. "English + Nederlands"
+
+### Fixed
+
+- Links to sortables are not listed as additional resources anymore
+- Downloads with a request body (e.g. `POST`) send the body as JSON instead of `[object Object]`
+- Failed downloads show the error message of the server instead of a network error
+- Downloads with custom headers, header credentials or a request method other than `GET` don't send the media type of the asset and the preferred languages as headers anymore
+- Error messages show the description of STAC API errors instead of the HTTP status code, e.g. when filtering items failed
+- Items of a Collection show a loading indicator while they are filtered or paged
+- Items without `self` link in filtered or paged lists of a Collection get URLs below the Collection instead of the root of the server
+- Descenders of page titles are not cut off anymore
+- Catalogs that are available in several languages open in the language of the user interface also after selecting them on the start page or switching from another catalog
+- Menu entries of the language chooser and the favorites export don't show the tooltip of their button anymore
+- A stored language that is only available for the data is restored when STAC Browser is opened again
+- Scrolling to the map or to lists keeps them clear of the shadow of the header and scrolls to the top of the page instead of a few pixels below it
+
+## [5.2.2] - 2026-12-15
+
+### Changed
+
+- Asset action `CopcViewer` opens Eptium directly, which viewer.copc.io redirects to
+- Updated dependencies and translations
+
+### Fixed
+
+- `NASA_AMMOS_3DTiles` asset and link actions open the 3DTilesRendererJS viewer at its new location, the asset action opens the asset's URL
+- `Cesium` link action works with URLs that contain an apostrophe
+- `showKeywordsInItemCards` and `showKeywordsInCatalogCards` are read as booleans when set via environment variables or CLI parameters
+- Date range filter:
+  - Picked days start at 00:00:00 and end at 23:59:59.999 instead of the current time of day
+  - The date picker opens below the input if it fits on neither side, so the month and year selection can't end up above the visible page on small screens
+- Histograms of bands are shown as charts again, also histograms of assets and items (`raster:histogram`)
+- Histogram charts show the number of buckets given in `buckets`, ignoring a different `count`
+- The management actions don't disappear anymore after an OIDC token renewal if `transactionsRequirePreflight` is enabled
+- TileJSON links for vector tiles are shown as vector tiles instead of being requested as images
+- Classified GeoTIFFs show no gaps between their classes
+- PMTiles raster layers repeat across the antimeridian like other layers
+- Elements that STAC Browser scrolls to, e.g. the item list after using the pagination below it, aren't hidden behind the sticky header anymore
+- "Show on map" scrolls to the map again
+- The content below the map of catalogs, collections and items doesn't jump down anymore while the map is loading
+- Assets from external hosts can be downloaded while logged in or with `requestHeaders` set
+
 ## [5.2.1] - 2026-11-23
 
 ### Added
@@ -378,7 +428,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 For releases prior to v4.0.0, please refer to the
 [release notes in the GitHub Releases](https://github.com/radiantearth/stac-browser/releases).
 
-[Unreleased]: https://github.com/radiantearth/stac-browser/compare/v5.2.1...HEAD
+[Unreleased]: https://github.com/radiantearth/stac-browser/compare/v5.2.2...HEAD
+[5.2.2]: https://github.com/radiantearth/stac-browser/compare/v5.2.1...v5.2.2
 [5.2.1]: https://github.com/radiantearth/stac-browser/compare/v5.2.0...v5.2.1
 [5.2.0]: https://github.com/radiantearth/stac-browser/compare/v5.1.0...v5.2.0
 [5.1.0]: https://github.com/radiantearth/stac-browser/compare/v5.1.0-rc.1...v5.1.0

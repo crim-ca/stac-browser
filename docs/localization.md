@@ -17,6 +17,7 @@ The following languages are currently supported:
 - Spanish `es`
 - English `en` (International `en`, US `en-US`, UK `en-GB`)
 - French `fr` (Canada `fr-CA`, France `fr`, Switzerland `fr-CH`)
+- Dutch `nl`
 - Indonesian `id`
 - Italian `it` (Italy `it`, Switzerland `it-CH`)
 - Romanian `ro`
@@ -39,16 +40,17 @@ The following contributors kindly provide the translations:
 - [@m-mohr](https://github.com/m-mohr): `de`, `en`, `en-GB`, `en-US`
 - [@p1d1d1](https://github.com/p1d1d1): `de-CH`, `fr-CH`, `it`, `it-CH`
 - [@psacra](https://github.com/psacra): `pt`
-- [@randa-11295](https://github.com/randa-11295): `ar`
+- @randa-11295: `ar`
 - [@rnanclares](https://github.com/rnanclares): `es`
 - [@uba](https://github.com/uba): `pt-BR`
 - [@lovisasandgren](https://github.com/lovisasandgren): `sv`
 - [@gtitov](https://github.com/gtitov): `ru`
+- [@ivorbosloper](https://github.com/ivorbosloper): `nl`
 
 ## Adding a new language
 
 You can translate STAC Browser into other languages.
-You can also use one of the existing languages and provide an alternate version for a specifc country, e.g. a Australian English (en-AU) version of the US-English language pack (en).
+You can also use one of the existing languages and provide an alternate version for a specific country, e.g. an Australian English (en-AU) version of the US-English language pack (en).
 
 > [!IMPORTANT]  
 > Persons contributing languages are expected to maintain them long-term!

@@ -156,9 +156,20 @@ export default class Utils {
       return;
     }
     let rect = el.getBoundingClientRect();
-    let isVisible = rect.top < window.innerHeight && rect.bottom >= 0;
-    if (!isVisible) {
-      el.scrollIntoView({
+    // Only skip scrolling if the top of the element is visible below the sticky header
+    let top = parseFloat(window.getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    let isTopVisible = rect.top >= top && rect.top < window.innerHeight;
+    if (!isTopVisible) {
+      let target = el;
+      // Scroll to the top of the page instead of leaving less than the block gap to scroll
+      let container = el.closest('#stac-browser');
+      if (container) {
+        let gap = parseFloat(window.getComputedStyle(container).rowGap) || 0;
+        if (rect.top - container.getBoundingClientRect().top - top < gap) {
+          target = container;
+        }
+      }
+      target.scrollIntoView({
         behavior: "smooth",
         block: "start"
       });

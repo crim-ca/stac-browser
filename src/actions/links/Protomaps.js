@@ -4,14 +4,16 @@ import i18n from "../../i18n";
 
 export default class Protomaps extends LinkActionPlugin {
 
+  static url = 'https://pmtiles.io/';
+
   get show() {
     return this.link.rel === 'pmtiles'; 
     // could also check if this.link.type === "application/vnd.pmtiles" 
   }
 
   get uri() {
-    let uri = URI("https://pmtiles.io/");
-    uri.addQuery("url", this.link.href); 
+    let uri = URI(this.constructor.url);
+    uri.hash(`url=${encodeURIComponent(this.link.href)}`);
     return uri;
   }
 

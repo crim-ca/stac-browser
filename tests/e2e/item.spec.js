@@ -345,6 +345,38 @@ test.describe('Item view - Asset actions', () => {
     const chart = await expandAsset('Chart');
     await expect(chart.getByRole('button', { name: /^open$/i })).toBeVisible();
   });
+
+  test('Show on map scrolls the map into view below the sticky header', async ({ page, worker }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    const catalog = new StaticCatalog({ url: 'https://stac.example/catalog.json' });
+    const item = catalog.addItem({ url: 'https://stac.example/item.json' });
+    await catalog.createServer(worker);
+
+    await page.goto(item.getBrowserPath());
+    await waitForBrowserReady(page);
+
+    const title = item.data.assets.data.title;
+    const asset = page.locator('.asset', { hasText: title });
+    await asset.getByRole('button', { name: title }).click();
+    const showOnMap = asset.getByRole('button', { name: /show on map/i });
+    await expect(showOnMap).toBeVisible();
+
+    // Scroll the button to the bottom of the viewport, which moves the top of the map behind the sticky header.
+    // Relative to the button, so that it doesn't depend on the height of the header (fonts differ by OS).
+    const map = page.locator('.maps-preview');
+    const isBelowStickyHeader = () => map.evaluate(el => {
+      const header = document.querySelector('#stac-browser > header').getBoundingClientRect();
+      return el.getBoundingClientRect().top >= header.bottom;
+    });
+    await showOnMap.evaluate(el => {
+      window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().bottom - window.innerHeight + 10, behavior: 'instant' });
+    });
+    await expect(showOnMap).toBeInViewport({ ratio: 1 });
+    expect(await isBelowStickyHeader()).toBe(false);
+
+    await showOnMap.click();
+    await expect.poll(isBelowStickyHeader).toBe(true);
+  });
 });
 
 test.describe('Item view - Geometry', () => {
@@ -437,5 +469,49 @@ test.describe('Item view - Geometry', () => {
     await expect(zoomIn).toBeEnabled();
     await expect(zoomOut).toHaveCount(1);
     await expect(fullscreen).toBeEnabled();
+  });
+});
+
+test.describe('Item view - Histograms', () => {
+  // count doesn't match the number of buckets, the buckets define the chart
+  const HISTOGRAM = { count: 4, min: 0, max: 3, buckets: [5, 10, 2] };
+
+  function createCatalog() {
+    const catalog = new StaticCatalog({ url: 'https://stac.example/catalog.json' });
+    const item = catalog.addItem({ url: 'https://stac.example/item.json' });
+    return { catalog, item };
+  }
+
+  test('renders the histogram of migrated raster:bands as chart', async ({ page, worker }) => {
+    const { catalog, item } = createCatalog();
+    item.data.assets = {
+      data: {
+        href: 'https://stac.example/data.tif',
+        type: 'image/tiff; application=geotiff',
+        title: 'Raster Data',
+        roles: ['data'],
+        'raster:bands': [{ data_type: 'uint8', histogram: HISTOGRAM }]
+      }
+    };
+    item.addToExtensions('https://stac-extensions.github.io/raster/v1.1.0/schema.json');
+    await catalog.createServer(worker);
+
+    await page.goto(item.getBrowserPath());
+    await waitForBrowserReady(page);
+    await page.getByRole('button', { name: /Raster Data/i }).first().click();
+
+    await expect(page.locator('.metadata-table .histogram canvas')).toBeVisible();
+  });
+
+  test('renders raster:histogram in the item properties as chart', async ({ page, worker }) => {
+    const { catalog, item } = createCatalog();
+    item.setMetadata({ 'raster:histogram': HISTOGRAM });
+    item.addToExtensions('https://stac-extensions.github.io/raster/v2.0.0/schema.json');
+    await catalog.createServer(worker);
+
+    await page.goto(item.getBrowserPath());
+    await waitForBrowserReady(page);
+
+    await expect(page.locator('.histogram canvas')).toBeVisible();
   });
 });

@@ -4,6 +4,8 @@ import i18n from "../../i18n";
 
 export default class CopcViewer extends AssetActionPlugin {
 
+  static url = 'https://eptium.com/';
+
   get show() {
     return this.component.isBrowserProtocol && (
       this.asset.type === 'application/vnd.laszip+copc'
@@ -12,13 +14,13 @@ export default class CopcViewer extends AssetActionPlugin {
   }
 
   get uri() {
-    let uri = URI("https://viewer.copc.io");
-    uri.addQuery('copc', this.component.href);
+    let uri = URI(this.constructor.url);
+    uri.addQuery('r', this.component.href);
     return uri;
   }
 
   get text() {
-    return i18n.global.t('actions.openIn', {service: 'copc.io'});
+    return i18n.global.t('actions.openIn', {service: 'Eptium'});
   }
 
 }

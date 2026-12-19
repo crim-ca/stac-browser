@@ -4,6 +4,7 @@
  * Verifies rendering a STAC collection: metadata fields, spatial extent map,
  * item listing, and detail controls.
  */
+import { http, HttpResponse } from 'msw';
 import { test, expect } from './fixtures.js';
 import { clearClipboard, configureBrowser, readClipboard, waitForBrowserReady } from './helpers.js';
 import { commitToStore } from '../helpers/store.js';
@@ -53,6 +54,21 @@ test.describe('Collection Metadata', () => {
     // Temporal extent should be visible with start date
     const start = collection.getMetadata().extent.temporal.interval[0][0].split('T')[0];
     await expect(page.getByText(new RegExp(start))).toBeVisible();
+  });
+
+  test('API - sortables and queryables links are not listed as additional resources', async ({ page, worker }) => {
+    const { api, collection } = createAPI();
+    collection.addLink({ rel: 'http://www.opengis.net/def/rel/ogc/1.0/sortables', href: `${collection.getAbsoluteUrl()}/sortables`, type: 'application/schema+json' });
+    collection.addLink({ rel: 'http://www.opengis.net/def/rel/ogc/1.0/queryables', href: `${collection.getAbsoluteUrl()}/queryables`, type: 'application/schema+json' });
+    collection.addLink({ rel: 'describedby', href: 'https://stac.example/docs.html', type: 'text/html', title: 'Documentation' });
+    await api.createServer(worker);
+
+    await page.goto(collection.getBrowserPath());
+    await waitForBrowserReady(page);
+
+    await expect(page.getByRole('link', { name: /Documentation/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /sortables/i })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /queryables/i })).toHaveCount(0);
   });
 
   // Regression test for https://github.com/radiantearth/stac-browser/issues/954
@@ -505,6 +521,56 @@ test.describe('Collection - Items', () => {
     // item heading should show the item id
     await expect(page.getByRole('heading', { name: /example-item-0/i })).toBeVisible();
   });
+
+  // The heading of the item list must end up fully below the sticky header, not hidden behind it
+  const isBelowStickyHeader = locator => locator.evaluate(el => {
+    const header = document.querySelector('#stac-browser > header');
+    return el.getBoundingClientRect().top >= header.getBoundingClientRect().bottom;
+  });
+
+  test('API - bottom pagination scrolls the item list into view below the sticky header', async ({ page, worker }) => {
+    await page.setViewportSize({ width: 1280, height: 700 });
+    const api = API.minimalApi({}, { defaultLimit: 12 });
+    const collection = api.addCollection('collection').setMetadata({ title: 'Paginated Collection' });
+    api.addManyItems(collection, 30);
+    await api.createServer(worker);
+
+    await page.goto(collection.getBrowserPath());
+    await waitForBrowserReady(page);
+
+    const next = page.getByRole('button', { name: /^Next/ });
+    await expect(next).toHaveCount(2);
+    await next.last().click();
+    await expect(page.getByRole('link', { name: 'example-item-12' }).first()).toBeVisible();
+
+    await expect.poll(() => isBelowStickyHeader(page.locator('.items > header'))).toBe(true);
+  });
+
+  test('API - bottom pagination scrolls an item list heading that is hidden behind the sticky header', async ({ page, worker }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const api = API.minimalApi({}, { defaultLimit: 12, prevLinkEnabled: true });
+    const collection = api.addCollection('collection').setMetadata({ title: 'Paginated Collection' });
+    api.addManyItems(collection, 14);
+    await api.createServer(worker);
+
+    await page.goto(collection.getBrowserPath());
+    await waitForBrowserReady(page);
+    await page.getByRole('button', { name: /^Next/ }).first().click();
+    await expect(page.getByRole('link', { name: 'example-item-13' }).first()).toBeVisible();
+
+    // On the short last page the whole list fits on the screen,
+    // so its heading can be within the viewport but behind the header
+    const previous = page.getByRole('button', { name: /Previous/ });
+    await expect(previous).toHaveCount(2);
+    const listHeader = page.locator('.items > header');
+    await listHeader.evaluate(el => window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 2, behavior: 'instant' }));
+    expect(await isBelowStickyHeader(listHeader)).toBe(false);
+    await expect(previous.last()).toBeInViewport({ ratio: 1 });
+
+    await previous.last().click();
+    await expect(page.getByRole('link', { name: 'example-item-0' }).first()).toBeVisible();
+    await expect.poll(() => isBelowStickyHeader(listHeader)).toBe(true);
+  });
 });
 
 test.describe('STAC Collection item search', () => {
@@ -563,9 +629,42 @@ test.describe('STAC Collection item search', () => {
     const request = page.waitForRequest(r => r.url().includes('/collections/collection1/items'));
     await page.getByRole('button', { name: /submit/i }).click();
     const url = new URL((await request).url());
-    expect(url.searchParams.get('datetime')).toBe('2021-03-04T10:20:30.000Z/2021-03-05T11:22:33.000Z');
+    expect(url.searchParams.get('datetime')).toBe('2021-03-04T10:20:30.000Z/2021-03-05T11:22:33.999Z');
   });
     
+  test('a failed filter request shows the error description of the API', async ({ page, worker }) => {
+    const { api, collection } = createAPIWithSearch();
+    await api.createServer(worker);
+    await page.goto(collection.getBrowserPath());
+    await page.getByRole('button', { name: /show filters/i }).click();
+
+    await worker.use(http.get('https://stac.example/api/collections/collection1/items', () => {
+      return HttpResponse.json({ code: 'InvalidFilter', description: 'The filter is not valid' }, { status: 400 });
+    }));
+    await page.getByRole('button', { name: /submit/i }).click();
+    const alert = page.locator('.global-error');
+    await expect(alert).toContainText('The filter is not valid');
+    await expect(alert).not.toContainText('status code 400');
+  });
+
+  test('the items show a loading indicator while they are filtered', async ({ page, worker }) => {
+    const { api, collection } = createAPIWithSearch();
+    await api.createServer(worker);
+    await page.goto(collection.getBrowserPath());
+    await page.getByRole('button', { name: /show filters/i }).click();
+
+    // Delays the response, which is then served by the API
+    await worker.use(http.get('https://stac.example/api/collections/collection1/items', async () => {
+      await new Promise(resolve => {
+        setTimeout(resolve, 1500);
+      });
+    }));
+    await page.getByRole('button', { name: /submit/i }).click();
+    const loading = page.locator('.items .loading');
+    await expect(loading).toBeVisible();
+    await expect(loading).toBeHidden();
+  });
+
   test('configured default sort is not reported as unapplied filter change', async ({ page, worker }) => {
     const { api, collection } = createAPIWithSearch();
     api.root.addConformsTo('https://api.stacspec.org/v1.0.0/ogcapi-features#sort');
@@ -756,7 +855,7 @@ test.describe('STAC Collection item search', () => {
           const request = page.waitForRequest(r => r.url().includes('/collections/collection1/items'));
           await page.getByRole('button', { name: /submit/i }).click();
           const url = new URL((await request).url());
-          expect(url.searchParams.get('datetime')).toBe('2005-07-01T00:00:00.000Z/2005-07-01T23:59:59.000Z');
+          expect(url.searchParams.get('datetime')).toBe('2005-07-01T00:00:00.000Z/2005-07-01T23:59:59.999Z');
         });
 
         await test.step('The first day can be clicked, although the extent starts late that day', async () => {

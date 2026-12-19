@@ -1,6 +1,6 @@
 {
   "name": "@radiantearth/stac-browser",
-  "version": "5.2.1",
+  "version": "5.2.2",
   "type": "module",
   "description": "A full-fledged UI in Vue for browsing and searching static STAC catalogs and STAC APIs.",
   "main": "src/main.js",
@@ -15,9 +15,11 @@
     "i18n:fields": "node helpers/fields_locales.js",
     "docs:hooks": "node helpers/widget-hooks.js",
     "docs:lint": "remark --frail *.md docs/*.md",
+    "check:action-urls": "node helpers/check-action-urls.js",
     "test:docker": "bash tests/docker/run-tests.sh",
-    "test": "npm run test:integration && npm run test:e2e",
+    "test": "npm run test:unit && npm run test:e2e && npm run test:integration",
     "test:integration": "bash tests/integration/run-tests.sh",
+    "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",
@@ -54,17 +56,17 @@
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lint": "^6.9.7",
     "@codemirror/search": "^6.7.1",
-    "@codemirror/view": "^6.43.5",
+    "@codemirror/view": "^6.44.3",
     "@musement/iso-duration": "^1.0.0",
-    "@radiantearth/stac-fields": "~1.8.0",
-    "@radiantearth/stac-migrate": "~2.2.0",
+    "@radiantearth/stac-fields": "^1.8.0",
+    "@radiantearth/stac-migrate": "^2.2.0",
     "@shikijs/langs": "^3.23.0",
     "@shikijs/themes": "^3.23.0",
     "@turf/mask": "^7.2.0",
     "@vuepic/vue-datepicker": "^12.1.0",
     "@vueuse/core": "^14.2.1",
     "ajv-i18n": "^4.2.0",
-    "axios": "^1.2.0",
+    "axios": "^1.7.0",
     "bootstrap": "^5.3.8",
     "bootstrap-vue-next": "^0.42.0",
     "chart.js": "^4.3.0",
@@ -72,12 +74,12 @@
     "json-source-map": "^0.6.1",
     "oidc-client-ts": "^3.0.1",
     "ol": "^10.10.0",
-    "ol-stac": "^1.9.0",
+    "ol-stac": "^1.9.1",
     "proj4": "^2.16.1",
     "remove-markdown": "^0.6.2",
     "shiki": "^3.22.0",
     "stac-js": "^0.5.9",
-    "stac-node-validator": "2.0.0",
+    "stac-node-validator": "^2.0.0",
     "streamsaver-js": "^2.0.7",
     "urijs": "^1.19.11",
     "vue": "^3.5.22",
@@ -113,13 +115,15 @@
     "unplugin-vue-components": "^31.0.0",
     "vite": "^7.3.6",
     "vite-plugin-ejs": "^1.7.0",
-    "vite-plugin-node-polyfills": "^0.28.0"
+    "vite-plugin-node-polyfills": "^0.28.0",
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
-    "ol-mapbox-style": "~13.2.0"
+    "ol-mapbox-style": "^13.2.0"
   },
   "overrides": {
-    "rollup": "4.62.5"
+    "glob": "^14.0.2",
+    "minimatch": "^11.0.1"
   },
   "browserslist": [
     "> 1%",

@@ -13,8 +13,8 @@ import { STAC } from 'stac-js';
 import auth from './auth.js';
 import favorites from './favorites.js';
 import manager from './manager.js';
-import { addQueryIfNotExists, hasAuthority, isAuthenticationError, Loading, stacRequest, stacRequestOptions } from './utils';
-import { getBest } from 'stac-js/src/locales';
+import { addQueryIfNotExists, getErrorMessage, hasAuthority, isAuthenticationError, Loading, stacRequest, stacRequestOptions } from './utils';
+import parseLocale, { getBest } from 'stac-js/src/locales';
 import { TYPES } from "../components/ApiCapabilitiesMixin";
 import BrowserStorage from "../browser-store.js";
 import search, { freshSearchState } from './modules/search.js';
@@ -211,6 +211,8 @@ function getStore(config, router) {
       allowSelectCatalog: !config.catalogUrl,
       globalRequestQueryParameters: config.requestQueryParameters,
       uiLanguage: config.locale,
+      // Language chosen in the menu, storage or URL, may be available for the data only
+      selectedLanguage: null,
       colorMode: (config.enforcedColorMode && config.enforcedColorMode !== 'auto') ? config.enforcedColorMode : 'light',
       browserReady: false,
     }),
@@ -584,43 +586,24 @@ function getStore(config, router) {
           return url;
         }
       },
-      acceptedLanguages: state => {
-        const languages = {};
-        // Implement in ascending order so that the higher priority entries override previous ones
-        // Wildcard has the lowest priority
-        languages['*'] = 0.1;
-        // The fallback locale for STAC Browser
-        if (hasText(state.fallbackLocale)) {
-          languages[state.fallbackLocale] = 0.2;
+      // Languages for the data, most preferred first:
+      // the chosen language, the languages of the browser, the UI locale, the fallback locale
+      preferredLanguages: state => {
+        const languages = [];
+        if (hasText(state.selectedLanguage)) {
+          languages.push(state.selectedLanguage, parseLocale(state.selectedLanguage)?.language);
         }
-        // Locales defined by the browser in ascending order
-        // For example, if the browser has "de-CH,de,en" configured,
-        // the priority would be: de-CH (0.8), de (0.7), en (0.6)
-        // The priority never goes below 0.3
         if (Array.isArray(navigator.languages)) {
-          navigator.languages.forEach((locale, i) => languages[locale] = 0.8 - Math.min((i * 0.1), 0.5));
+          languages.push(...navigator.languages);
         }
-        if (hasText(state.locale)) {
-          // Add the more generic locale code as well.
-          // For example, 'de' in addition to 'de-CH'.
-          if (state.locale.includes('-')) {
-            languages[state.locale.substring(0, 2)] = 0.9;
-          }
-          // The currently selected locale has the highest priority
-          languages[state.locale] = 1;
-        }
-        return Object.entries(languages)
-          .sort((a, b) => {
-            if (a[1] > b[1]) {
-              return -1;
-            }
-            else if (a[1] < b[1]) {
-              return 1;
-            }
-            return 0;
-          })
-          .map(([l, q]) => q >= 1 ? l : `${l};q=${q.toFixed(1)}`)
-          .join(',');
+        languages.push(state.locale, state.fallbackLocale);
+        return [...new Set(languages.filter(l => hasText(l)))];
+      },
+      acceptedLanguages: (state, getters) => {
+        const languages = getters.preferredLanguages
+          .map((l, i) => i === 0 ? l : `${l};q=${Math.max(1 - (i * 0.1), 0.2).toFixed(1)}`);
+        languages.push('*;q=0.1');
+        return languages.join(',');
       }
     },
     mutations: {
@@ -653,6 +636,9 @@ function getStore(config, router) {
               state[key] = value;
           }
         }
+      },
+      selectedLanguage(state, language) {
+        state.selectedLanguage = language;
       },
       languages(state, { uiLanguage, dataLanguage }) {
         if (typeof uiLanguage !== 'undefined') {
@@ -928,11 +914,15 @@ function getStore(config, router) {
         }
         await Promise.all(promises);
       },
-      async switchLocale(cx, { locale, userSelected }) {
-        if (locale === cx.state.locale) {
+      async switchLocale(cx, { locale, userSelected, detected }) {
+        const selectedLanguage = detected ? cx.state.selectedLanguage : locale;
+        // A language that is only available for the data shows the UI in the fallback locale
+        const uiLocale = getBest(cx.state.supportedLocales, locale, cx.state.fallbackLocale);
+        const localeChanged = uiLocale !== cx.state.locale;
+        if (!localeChanged && selectedLanguage === cx.state.selectedLanguage) {
           return;
         }
-        await cx.dispatch('config', { locale });
+        cx.commit('selectedLanguage', selectedLanguage);
 
         // Persist the user selected locale in local storage if configured to do so
         if (cx.state.storeLocale && userSelected) {
@@ -940,24 +930,21 @@ function getStore(config, router) {
           storage.set('locale', locale);
         }
 
-        // Detect Locale for UI and data
-        const uiLanguage = getBest(cx.state.supportedLocales, locale, cx.state.fallbackLocale);
-        const dataLanguage = detectDataLanguage(cx.state.data, locale, uiLanguage);
-
-        // Load messages
-        await loadMessages(uiLanguage);
-
-        // Update dependencies that require the locale to be set (e.g. stac-fields)
-        await updateExternals(uiLanguage, cx.state.fallbackLocale);
+        let uiLanguage;
+        if (localeChanged) {
+          await cx.dispatch('config', { locale: uiLocale });
+          uiLanguage = getBest(cx.state.supportedLocales, uiLocale, cx.state.fallbackLocale);
+          await loadMessages(uiLanguage);
+          // Update dependencies that require the locale to be set (e.g. stac-fields)
+          await updateExternals(uiLanguage, cx.state.fallbackLocale);
+        }
 
         // Update store and URL
+        const dataLanguage = detectDataLanguage(cx.state.data, cx.getters.preferredLanguages);
         cx.commit('languages', { dataLanguage, uiLanguage });
-        cx.commit('setQueryParameter', { type: 'state', key: 'language', value: locale });
-      },
-      // eslint-disable-next-line require-await
-      async switchDataLocale(cx, { locale }) {
-        const dataLanguage = detectDataLanguage(cx.state.data, locale, cx.state.uiLanguage);
-        cx.commit('languages', { dataLanguage });
+        if (!detected) {
+          cx.commit('setQueryParameter', { type: 'state', key: 'language', value: locale });
+        }
       },
       async loadBackground(cx, count) {
         let urls = cx.state.queue.slice(0, count);
@@ -1005,16 +992,16 @@ function getStore(config, router) {
       // and settles with the result of the retried request after the login.
       // If the user aborts the login or logs out, fails with the original error.
       async request(cx, args) {
-        const { link, axiosOptions, checkPermissions = false, noRetry } = (isObject(args) && args.link) ? args : { link: args };
+        const { link, axiosOptions, checkPermissions = false, download = false, noRetry } = (isObject(args) && args.link) ? args : { link: args };
         try {
-          return await stacRequest(cx, link, checkPermissions, axiosOptions);
+          return await stacRequest(cx, link, checkPermissions, axiosOptions, download);
         } catch (error) {
           if (noRetry || !cx.state.authConfig || cx.getters['auth/isLoggedIn'] || !isAuthenticationError(error)) {
             throw error;
           }
           return await new Promise((resolve, reject) => {
             cx.commit('auth/addAction', {
-              run: () => cx.dispatch('request', { link, axiosOptions, checkPermissions, noRetry: true }).then(resolve, reject),
+              run: () => cx.dispatch('request', { link, axiosOptions, checkPermissions, download, noRetry: true }).then(resolve, reject),
               cancel: () => reject(error)
             });
             cx.dispatch('auth/requestLogin').catch(reject);
@@ -1072,7 +1059,7 @@ function getStore(config, router) {
 
             if (loading.show) {
               // If we prefer another language abort redirect to the new language
-              let localeLink = data.getLocaleLink(cx.state.dataLanguage);
+              let localeLink = data.getLocaleLink(detectDataLanguage(data, cx.getters.preferredLanguages));
               if (localeLink) {
                 router.replace(cx.getters.toBrowserPath(localeLink));
                 return;
@@ -1174,8 +1161,9 @@ function getStore(config, router) {
         }
       },
       async loadApiItems(cx, args) {
-        let { link, stac, show, filters } = args;
-        let collectionId = stac instanceof STAC ? stac.id : '';
+        // collection: the Collection the items belong to, if the link is given instead of stac (e.g. for pages and filters)
+        let { link, stac, show, filters, collection = stac } = args;
+        let collectionId = collection instanceof STAC ? collection.id : '';
         cx.commit('loadingApiItems', { id: collectionId, loading: new Loading(show) });
         try {
           let baseUrl = cx.state.url;
@@ -1379,70 +1367,47 @@ function getStore(config, router) {
           cx.commit('setConformanceClasses', { url, classes: response.data.conformsTo });
         }
       },
-      async altDownload(cx, args) {
-        const { link, noRetry } = (isObject(args) && args.link) ? args : { link: args };
-        const options = stacRequestOptions(cx, link);
+      async altDownload(cx, link) {
+        let href = stacRequestOptions(cx, link).url;
         try {
           // Enable the loading indicator
-          cx.commit('startDownload', { href: options.url });
+          cx.commit('startDownload', { href });
           const StreamSaver = (await import('streamsaver-js')).default;
 
           const uri = URI(window.origin.toString());
           uri.path(`${Utils.removeTrailingSlash(cx.state.pathPrefix)}/mitm.html`);
           StreamSaver.mitm = uri.toString();
 
-          // Convert from axios to fetch
-          const axiosOptions = Object.assign({}, options);
-          const url = axiosOptions.url;
-          delete axiosOptions.url;
-          if (typeof axiosOptions.data !== 'undefined') {
-            axiosOptions.body = axiosOptions.data;
-            delete axiosOptions.data;
-          }
-          // Use fetch because stacRequest uses axios
-          // and axios doesn't support responseType: 'stream'
-          const res = await fetch(url, axiosOptions);
-          // todo: use getErrorMessage / getErrorCode instead?
-          if (res.status >= 400) {
-            if ([401, 403].includes(res.status) && !noRetry && cx.state.authConfig && !cx.getters['auth/isLoggedIn']) {
-              // Ask the user to log in and restart the download afterwards
-              cx.commit('auth/addAction', () => cx.dispatch('altDownload', { link, noRetry: true }));
-              await cx.dispatch('auth/requestLogin');
-              return;
-            }
-            let msg;
-            switch (res.status) {
-              case 401:
-                msg = i18n.global.t('errors.unauthorized');
-                break;
-              case 403:
-                msg = i18n.global.t('errors.authFailed');
-                break;
-              case 404:
-                msg = i18n.global.t('errors.notFound');
-                break;
-              case 500:
-                msg = i18n.global.t('errors.serverError');
-                break;
-              default:
-                msg = i18n.global.t('errors.networkError');
-                break;
-            }
-            throw new Error(msg);
+          // Only the fetch adapter of axios can stream the response
+          const response = await cx.dispatch('request', { link, download: true, axiosOptions: { adapter: 'fetch', responseType: 'stream' } });
+          // A login during the request may have added credentials to the URL, the download button looks the download up by it
+          if (response.config.url !== href) {
+            cx.commit('finishDownload', href);
+            href = response.config.url;
           }
 
-          const filename = Utils.assetFilename(link, res);
+          const filename = Utils.assetFilename(link, response);
           const fileStream = StreamSaver.createWriteStream(filename);
-          cx.commit('startDownload', { href: options.url, fileStream });
-          await res.body.pipeTo(fileStream);
+          cx.commit('startDownload', { href, fileStream });
+          await response.data.pipeTo(fileStream);
         } catch (error) {
           if (error instanceof DOMException && error.name === 'AbortError') {
             // When the download was aborted, we don't want to show an error
             return;
           }
-          cx.commit('showGlobalError', { error });
+          // Error responses are streamed too, read them for the error message
+          const data = error?.response?.data;
+          if (data instanceof ReadableStream) {
+            const text = await new Response(data).text().catch(() => '');
+            try {
+              error.response.data = JSON.parse(text);
+            } catch {
+              error.response.data = text;
+            }
+          }
+          cx.commit('showGlobalError', error?.isAxiosError ? { message: getErrorMessage(error), error } : { error });
         } finally {
-          cx.commit('finishDownload', options.url);
+          cx.commit('finishDownload', href);
         }
       },
     },
